@@ -1,0 +1,11 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.blacklarch.loam.split"
+    android:versionCode="VERSION_CODE" android:versionName="VERSION_CODE">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Cleartext only so the prototype can download from a server on the build machine. -->
+    <application android:label="Loam split prototype" android:extractNativeLibs="true"
+        android:usesCleartextTraffic="true" android:debuggable="DEBUGGABLE"
+        android:theme="@android:style/Theme.Material.NoActionBar">
+        <activity android:name=".SplitActivity" android:exported="true" android:launchMode="singleTop" />
+    </application>
+</manifest>
