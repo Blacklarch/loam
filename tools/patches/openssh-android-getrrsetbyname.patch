@@ -1,0 +1,38 @@
+Bionic keeps its resolver state private, so OpenSSH's getrrsetbyname() fallback cannot
+compile on Android. DNS host key lookups (VerifyHostKeyDNS, off by default) report failure.
+
+--- a/openbsd-compat/getrrsetbyname.c	2026-12-05 23:39:52
++++ b/openbsd-compat/getrrsetbyname.c	2026-12-05 23:40:00
+@@ -56,7 +56,26 @@
+ #include <arpa/inet.h>
+ 
+ #include "getrrsetbyname.h"
++
++#ifdef __ANDROID__
++/*
++ * Bionic keeps its resolver state private, so DNS host key lookups (VerifyHostKeyDNS) are
++ * not supported. Report a failed lookup, as for a resolver error.
++ */
++int
++getrrsetbyname(const char *hostname, unsigned int rdclass, unsigned int rdtype,
++    unsigned int flags, struct rrsetinfo **res)
++{
++	return ERRSET_FAIL;
++}
+ 
++void
++freerrset(struct rrsetinfo *rrset)
++{
++}
++
++#else /* __ANDROID__ */
++
+ #if defined(HAVE_DECL_H_ERRNO) && !HAVE_DECL_H_ERRNO
+ extern int h_errno;
+ #endif
+@@ -646,4 +665,5 @@
+ 	return (n);
+ }
+ 
++#endif /* __ANDROID__ */
+ #endif /*  !defined (HAVE_GETRRSETBYNAME) && !defined (HAVE_LDNS) */

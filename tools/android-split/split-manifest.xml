@@ -1,0 +1,5 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.blacklarch.loam.split"
+    split="SPLIT_NAME" android:isFeatureSplit="true"
+    android:versionCode="VERSION_CODE" android:versionName="VERSION_CODE">
+    <application android:hasCode="false" android:extractNativeLibs="true" />
+</manifest>

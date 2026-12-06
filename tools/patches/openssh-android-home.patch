@@ -1,0 +1,32 @@
+Bionic's passwd entry for an app names /data as its home directory, which the app cannot
+write. Give OpenSSH $HOME for the current user. The build's android-compat.h maps getpwuid to this.
+
+--- a/openbsd-compat/bsd-misc.c	2026-12-05 23:45:06
++++ b/openbsd-compat/bsd-misc.c	2026-12-05 23:45:14
+@@ -538,3 +538,26 @@
+ 	return MSAN_OPTIONS;
+ }
+ #endif
++
++#ifdef __ANDROID__
++#include <pwd.h>
++#undef getpwuid
++
++/*
++ * Android's passwd entry for an app names a home directory the app cannot write. Use $HOME
++ * for the current user, as the app's shell and other tools do.
++ */
++struct passwd *
++loam_getpwuid(uid_t uid)
++{
++	static struct passwd copy;
++	struct passwd *pw = getpwuid(uid);
++	const char *home = getenv("HOME");
++
++	if (pw == NULL || uid != getuid() || home == NULL || *home != '/')
++		return pw;
++	copy = *pw;
++	copy.pw_dir = (char *)home;
++	return &copy;
++}
++#endif /* __ANDROID__ */
