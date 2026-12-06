@@ -115,6 +115,15 @@ It types Lua into a buffer key by key, undoes and redoes, resizes the terminal, 
 
 Android's install paths contain `==`, so `env NAME=value /data/app/.../tool` reads the tool path as another assignment. Set variables with `export` before `exec` instead.
 
+### Staging tools for Vireo
+
+`tools/stage-vireo-tools.sh OUTPUT_DIR SOURCES_DIR` collects what Vireo's build needs, after the extra-tools and terminal-tools builds:
+
+- `OUTPUT_DIR/libloam_cli.so` and `libloam_bash_5.3.20.so`, which Vireo puts in its APK.
+- `OUTPUT_DIR/splits/NAME/`, one directory per optional tool that Vireo builds into a feature split: the tool's `libloam_*.so` executables, the license files for everything in them, and a `split.json` with its title, summary, Loam tool name and version, and license notices. It stages `less` (with ncurses) and `ssh` (the OpenSSH client, with OpenSSL).
+
+The license files come from the same archives and OpenSSL checkout in `SOURCES_DIR` that the builds verified. Point Vireo's `LOAM_TOOLS` at `OUTPUT_DIR`.
+
 ## Split APK prototype
 
 Vireo may deliver optional tools as feature splits that it installs into itself. `tools/build-android-split-prototype.sh` builds a small base app, `org.blacklarch.loam.split`, with only the Loam CLI, plus less as a feature split named `less`. It also builds versionCode 1 and 2 variants and a split signed with another key. Run `build-android-terminal-tools.sh` first. `tools/android-split/SplitActivity.java` downloads an APK, checks its SHA-256, and installs, updates or removes splits through `PackageInstaller` sessions on the app itself. Its header documents the `am start` commands.
@@ -133,7 +142,7 @@ Results on ARM64 Android 12 and 16 emulators with Google Play system images:
   - After that, the app was its own installer of record. Asking for `USER_ACTION_NOT_REQUIRED` still showed the prompt, for installs and removals alike.
 - Installer results go to a broadcast receiver. A `PendingIntent` for an activity is a background activity launch, which Android 16 blocks.
 
-Not yet tested: whether Play Protect rejects these installs on a phone signed in to a Google account, or shows its usual warning instead.
+Not yet tested: whether Play Protect rejects these installs on a phone signed in to a Google account, or shows its usual warning instead. Vireo's Settings › Tools builds on this prototype; its `BUILDING.md` records how it behaved.
 
 ## License
 
