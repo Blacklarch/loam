@@ -83,6 +83,22 @@ These builds map build-machine paths to fixed `/loam/...` names, and give OpenSS
 
 The smoke builder also accepts an optional third argument with an Android ARM64 Neovim 0.11.6 executable named `nvim` and its `runtime/` directory. With these inputs, the APK activates Neovim through Loam, loads its Lua syntax runtime, and verifies a headless file edit. This four-tool APK passed on ARM64 Android 12 and 16 emulators.
 
+### Building Git and Neovim for Vireo
+
+Vireo ships Git and Neovim as tool splits, built by two scripts. Run `build-android-extra-tools.sh` first, because Git's HTTPS helper links its static libcurl and OpenSSL.
+
+```sh
+sh tools/build-android-git.sh ../git-v2.54.0
+git clone --branch v0.11.6 https://github.com/neovim/neovim.git ../loam-package-sources/neovim
+sh tools/build-android-neovim.sh ../loam-package-sources
+```
+
+`build-android-git.sh` builds from a copy of a clean v2.54.0 checkout and writes `libloam_git_2.54.0.so`, `libloam_git_2.54.0_git-remote-https.so`, Git's license files in `git-licenses/` and its templates for new repositories in `git-templates/`, all in `target/android-extra-tools`. The templates leave out the sample hooks, whose `#!/bin/sh` does not exist on Android. Vireo sets `GIT_TEMPLATE_DIR` to them.
+
+`build-android-neovim.sh` needs a clean v0.11.6 checkout, CMake 3.16 or newer (set `CMAKE` to use another executable), a host C compiler and network access: Neovim's dependency build downloads its pinned libraries and checks their SHA-256. Neovim generates code with Lua while it builds, so the script first builds the generators for the host, then cross-compiles with `tools/patches/neovim-android.patch`, which lets the Android build run those host generators and builds LuaJIT and libuv for Android. Gettext is left out, so messages are in English. It writes `libloam_nvim_0.11.6.so`, the runtime in `nvim-runtime/`, the tree-sitter parsers Neovim bundles in `nvim-parsers/` and the license files of Neovim, its parsers and the libraries it links in `nvim-licenses/`. Both scripts refuse to finish if a binary still contains the build directories, the NDK path, `$HOME` or the username.
+
+Known issue: the Android build of Neovim crashed (SIGSEGV in `msg_puts_len`, called from `do_dialog`) when a command was typed at the "-- More --" prompt of the swap-file warning. Answering the dialog works. The same keys did not crash the macOS build, and the cause is not known yet.
+
 ### Bash, less and the OpenSSH client
 
 `tools/build-android-terminal-tools.sh` builds Bash 5.3 with its 20 official patches (tool `bash` version `5.3.20`), less 710 with ncurses 6.6, and the OpenSSH 10.6p2 client. OpenSSH links the static OpenSSL from the extra-tools build, so run that build first. Android has no terminfo database, so ncurses compiles in descriptions for `xterm-256color`, `xterm`, `screen-256color`, `screen`, `tmux-256color`, `tmux`, `linux`, `vt100` and `dumb`. OpenSSH ships as tool `ssh` version `10.6.2`, with `ssh-keygen`, `ssh-add`, `ssh-agent`, `scp` and `sftp` as extra commands. scp and sftp start `ssh` through `PATH`.
@@ -120,9 +136,9 @@ Android's install paths contain `==`, so `env NAME=value /data/app/.../tool` rea
 `tools/stage-vireo-tools.sh OUTPUT_DIR SOURCES_DIR` collects what Vireo's build needs, after the extra-tools and terminal-tools builds:
 
 - `OUTPUT_DIR/libloam_cli.so` and `libloam_bash_5.3.20.so`, which Vireo puts in its APK.
-- `OUTPUT_DIR/splits/NAME/`, one directory per optional tool that Vireo builds into a feature split: the tool's `libloam_*.so` executables, the license files for everything in them, and a `split.json` with its title, summary, Loam tool name and version, and license notices. It stages `less` (with ncurses) and `ssh` (the OpenSSH client, with OpenSSL).
+- `OUTPUT_DIR/splits/NAME/`, one directory per optional tool that Vireo builds into a feature split: the tool's `libloam_*.so` executables, the license files for everything in them, and a `split.json` with its title, summary, Loam tool name and version, and license notices. It stages `curl`, `fastfetch`, `git` (with its HTTPS helper), `less` (with ncurses), `nvim` and `ssh` (the OpenSSH client). A split can also carry data files under `share/` and an `env` object in `split.json` naming environment variables with paths relative to the unpacked data. The `nvim` split carries its runtime in `share/nvim/runtime` and sets `VIMRUNTIME` to it. The `git` split does the same for `GIT_TEMPLATE_DIR`. Android runs no code from app data, so libraries a program loads at run time go with the executables as `lib*.so` files, and a `NAME.loamlink` file under `share/` holds the library's file name. Vireo makes each a link to the library in its native library directory and renews the links on every start. Neovim's tree-sitter parsers for C, Lua, Markdown, queries, Vim script and Vim help ship this way, as `libnvim-parser-LANG.so`.
 
-The license files come from the same archives and OpenSSL checkout in `SOURCES_DIR` that the builds verified. Point Vireo's `LOAM_TOOLS` at `OUTPUT_DIR`.
+Run every build script above first. The license files come from the same archives and checkouts in `SOURCES_DIR` that the builds verified, and from the license directories the Git and Neovim builds write. Point Vireo's `LOAM_TOOLS` at `OUTPUT_DIR`.
 
 ## Split APK prototype
 
@@ -143,6 +159,14 @@ Results on ARM64 Android 12 and 16 emulators with Google Play system images:
 - Installer results go to a broadcast receiver. A `PendingIntent` for an activity is a background activity launch, which Android 16 blocks.
 
 Not yet tested: whether Play Protect rejects these installs on a phone signed in to a Google account, or shows its usual warning instead. Vireo's Settings › Tools builds on this prototype; its `BUILDING.md` records how it behaved.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` checks formatting, runs Clippy with warnings as errors and runs the tests on Linux, and cross-compiles the CLI for Android ARM64. The tool builds need large source downloads and an emulator to test, so they run on a maintainer's machine.
+
+## Releasing
+
+A Loam release is a tag on `main`, `vX.Y.Z`, matching `version` in `Cargo.toml`. Vireo builds the CLI from this repository and ships the tools staged by `stage-vireo-tools.sh`, so a Vireo release records the Loam commit it used. Every binary Vireo distributes is built from the pinned sources above, and the GPL and LGPL components (Bash, Git, less, unibilium) need their corresponding source offered alongside the binaries. The source archives and checkouts named in this README, with the patches in `tools/patches`, are that source.
 
 ## License
 

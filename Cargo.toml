@@ -5,5 +5,8 @@ edition = "2024"
 rust-version = "1.89"
 license = "GPL-3.0-only"
 description = "Tool activation for Android-native packages"
+repository = "https://github.com/Blacklarch/loam"
+readme = "README.md"
+publish = false
 
 [dependencies]
