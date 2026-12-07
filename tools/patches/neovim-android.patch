@@ -1,0 +1,187 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 0362b1b..238e2dc 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -46,7 +46,12 @@ set(DEPS_IGNORE_SHA FALSE)
+ #-------------------------------------------------------------------------------
+ set(FUNCS_DATA ${PROJECT_BINARY_DIR}/funcs_data.mpack)
+ set(TOUCHES_DIR ${PROJECT_BINARY_DIR}/touches)
+-set(VTERM_TEST_FILE ${PROJECT_BINARY_DIR}/test/vterm_test_output)
++if(ANDROID)
++  # Only tests use this file. Keep the build directory out of the binary.
++  set(VTERM_TEST_FILE /loam/build/test/vterm_test_output)
++else()
++  set(VTERM_TEST_FILE ${PROJECT_BINARY_DIR}/test/vterm_test_output)
++endif()
+ 
+ file(GLOB DOCFILES CONFIGURE_DEPENDS ${PROJECT_SOURCE_DIR}/runtime/doc/*.txt)
+ 
+diff --git a/cmake.config/CMakeLists.txt b/cmake.config/CMakeLists.txt
+index bc0a9f4..e739ad9 100644
+--- a/cmake.config/CMakeLists.txt
++++ b/cmake.config/CMakeLists.txt
+@@ -184,6 +184,10 @@ append_target_expression(PREFIX "-D" PROPERTY COMPILE_DEFINITIONS)
+ append_target_expression(PREFIX "-I" PROPERTY INCLUDE_DIRECTORIES)
+ string(REPLACE ";" " " VERSION_STRING "${VERSION_STRING}")
+ string(REPLACE "  " " " VERSION_STRING "${VERSION_STRING}")
++if(ANDROID)
++  # The full flags name the build machine's directories, which Loam's binaries must not record.
++  set(VERSION_STRING "clang --target=aarch64-linux-android31 (Android NDK), Release")
++endif()
+ 
+ configure_file(versiondef.h.in auto/versiondef.h.gen)
+ 
+diff --git a/cmake.deps/cmake/BuildLibuv.cmake b/cmake.deps/cmake/BuildLibuv.cmake
+index 6f241f6..616a362 100644
+--- a/cmake.deps/cmake/BuildLibuv.cmake
++++ b/cmake.deps/cmake/BuildLibuv.cmake
+@@ -1,6 +1,12 @@
+ get_externalproject_options(libuv ${DEPS_IGNORE_SHA})
++set(LOAM_LIBUV_PATCH)
++if(ANDROID)
++  # libuv builds as C89, where Bionic's limits.h has no LLONG_MAX. INT64_MAX is the same value.
++  set(LOAM_LIBUV_PATCH PATCH_COMMAND sed -i.orig s/LLONG_MAX/INT64_MAX/ src/unix/linux.c)
++endif()
+ ExternalProject_Add(libuv
+   DOWNLOAD_DIR ${DEPS_DOWNLOAD_DIR}/libuv
++  ${LOAM_LIBUV_PATCH}
+   CMAKE_ARGS ${DEPS_CMAKE_ARGS}
+     -D CMAKE_INSTALL_LIBDIR=lib
+     -D BUILD_TESTING=OFF
+diff --git a/cmake.deps/cmake/BuildLuajit.cmake b/cmake.deps/cmake/BuildLuajit.cmake
+index db37d79..2d01c32 100644
+--- a/cmake.deps/cmake/BuildLuajit.cmake
++++ b/cmake.deps/cmake/BuildLuajit.cmake
+@@ -41,7 +41,16 @@ if(APPLE)
+   set(DEPLOYMENT_TARGET "MACOSX_DEPLOYMENT_TARGET=${CMAKE_OSX_DEPLOYMENT_TARGET}")
+ endif()
+ 
+-if(UNIX)
++if(ANDROID)
++  # Cross-compile for Android with the NDK compiler in LOAM_ANDROID_CC. LuaJIT bakes its build
++  # PREFIX into its default module search path, so build with a fixed /loam/nvim prefix rather than
++  # this machine's directory, then install into the build tree.
++  set(LOAM_LUAJIT_MAKE ${MAKE_PRG} -j CFLAGS=-fPIC CFLAGS+=-DLUA_USE_APICHECK CFLAGS+=-funwind-tables Q=
++    HOST_CC=cc CC=$ENV{LOAM_ANDROID_CC} TARGET_SYS=Linux BUILDMODE=static
++    "TARGET_AR=${CMAKE_AR} rcus" TARGET_STRIP=${CMAKE_STRIP})
++  BuildLuaJit(BUILD_COMMAND ${LOAM_LUAJIT_MAKE} PREFIX=/loam/nvim
++    INSTALL_COMMAND ${LOAM_LUAJIT_MAKE} PREFIX=${DEPS_INSTALL_DIR} install)
++elseif(UNIX)
+   BuildLuaJit(INSTALL_COMMAND ${BUILDCMD_UNIX}
+     CC=${DEPS_C_COMPILER} PREFIX=${DEPS_INSTALL_DIR}
+     ${DEPLOYMENT_TARGET} install)
+diff --git a/cmake/Deps.cmake b/cmake/Deps.cmake
+index 5902ca6..08a3baf 100644
+--- a/cmake/Deps.cmake
++++ b/cmake/Deps.cmake
+@@ -14,6 +14,13 @@ set(DEPS_CMAKE_ARGS
+   -D BUILD_SHARED_LIBS=OFF
+   -D CMAKE_POSITION_INDEPENDENT_CODE=ON
+   -D CMAKE_INSTALL_PREFIX=${DEPS_INSTALL_DIR})
++if(ANDROID)
++  list(APPEND DEPS_CMAKE_ARGS
++    -D CMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}
++    -D CMAKE_FIND_ROOT_PATH=${DEPS_INSTALL_DIR}
++    -D ANDROID_ABI=${ANDROID_ABI}
++    -D ANDROID_PLATFORM=${ANDROID_PLATFORM})
++endif()
+ if(APPLE)
+   list(APPEND DEPS_CMAKE_ARGS -D CMAKE_FIND_FRAMEWORK=${CMAKE_FIND_FRAMEWORK})
+ endif()
+diff --git a/runtime/CMakeLists.txt b/runtime/CMakeLists.txt
+index d103b5f..103d641 100644
+--- a/runtime/CMakeLists.txt
++++ b/runtime/CMakeLists.txt
+@@ -1,3 +1,7 @@
++# A cross build runs the host's Neovim (LOAM_NVIM_HOST) to generate help tags.
++if(NOT LOAM_NVIM_HOST)
++  set(LOAM_NVIM_HOST $<TARGET_FILE:nvim_bin>)
++endif()
+ set(GENERATED_RUNTIME_DIR ${PROJECT_BINARY_DIR}/runtime)
+ 
+ set(GENERATED_HELP_TAGS ${GENERATED_RUNTIME_DIR}/doc/tags)
+@@ -33,7 +37,7 @@ foreach(PACKAGE ${PACKAGES})
+     add_custom_command(OUTPUT "${GENERATED_PACKAGE_DIR}/${PACKNAME}/doc/tags"
+       COMMAND ${CMAKE_COMMAND} -E copy_directory
+         ${PACKAGE} ${GENERATED_PACKAGE_DIR}/${PACKNAME}
+-      COMMAND $<TARGET_FILE:nvim_bin>
++      COMMAND ${LOAM_NVIM_HOST}
+         -u NONE -i NONE -e --headless -c "helptags doc" -c quit
+       DEPENDS
+         nvim_bin
+@@ -65,7 +69,7 @@ add_custom_command(OUTPUT ${GENERATED_HELP_TAGS}
+   COMMAND ${CMAKE_COMMAND} -E remove_directory doc
+   COMMAND ${CMAKE_COMMAND} -E copy_directory
+     ${PROJECT_SOURCE_DIR}/runtime/doc doc
+-  COMMAND $<TARGET_FILE:nvim_bin>
++  COMMAND ${LOAM_NVIM_HOST}
+     -u NONE -i NONE -e --headless -c "helptags ++t doc" -c quit
+   DEPENDS
+     nvim_bin
+diff --git a/src/nvim/CMakeLists.txt b/src/nvim/CMakeLists.txt
+index a6a140a..81029bc 100644
+--- a/src/nvim/CMakeLists.txt
++++ b/src/nvim/CMakeLists.txt
+@@ -1,3 +1,5 @@
++set(LOAM_NVIM_HOST "$<TARGET_FILE:nvim_bin>" CACHE STRING "Host tool for Neovim code generation")
++set(LOAM_NLUA0_HOST "$<TARGET_FILE:nlua0>" CACHE STRING "Host tool for Neovim code generation")
+ add_library(main_lib INTERFACE)
+ 
+ # Internally we need to make a distinction between "nvim without runtime files"
+@@ -15,6 +17,10 @@ set_target_properties(nvim_bin
+ #-------------------------------------------------------------------------------
+ 
+ add_library(nlua0 MODULE)
++if(ANDROID)
++  # Code generation runs the host's nlua0 (LOAM_NLUA0_HOST), so Android does not build its own.
++  set_target_properties(nlua0 PROPERTIES EXCLUDE_FROM_ALL TRUE)
++endif()
+ if(WIN32)
+   target_compile_definitions(nlua0 PUBLIC LUA_BUILD_AS_DLL LUA_LIB)
+   set_target_properties(nlua0 PROPERTIES ENABLE_EXPORTS TRUE)
+@@ -149,7 +155,9 @@ if(UNIX)
+     target_link_libraries(main_lib INTERFACE bsd)
+     target_link_libraries(nvim_bin PRIVATE -lnetwork)
+   elseif (NOT CMAKE_SYSTEM_NAME STREQUAL "SunOS")
+-    target_link_libraries(main_lib INTERFACE util)
++    if(NOT ANDROID)
++      target_link_libraries(main_lib INTERFACE util)
++    endif()
+   endif()
+ endif()
+ 
+@@ -493,6 +501,10 @@ foreach(target ${targets})
+ endforeach()
+ 
+ list(REMOVE_DUPLICATES gen_cflags)
++set(LOAM_HEADER_CC ${CMAKE_C_COMPILER})
++if(ANDROID)
++  separate_arguments(LOAM_HEADER_CC UNIX_COMMAND "$ENV{LOAM_ANDROID_CC}")
++endif()
+ 
+ if(APPLE AND CMAKE_OSX_SYSROOT)
+   list(APPEND gen_cflags "-isysroot" "${CMAKE_OSX_SYSROOT}")
+@@ -522,11 +534,11 @@ add_custom_command(
+     "${NVIM_VERSION_DEF_H}"
+   DEPENDS "${PROJECT_BINARY_DIR}/cmake.config/auto/versiondef-$<CONFIG>.h")
+ 
+-set(LUA_GEN ${LUA_GEN_PRG} ${GENERATOR_PRELOAD} ${PROJECT_SOURCE_DIR} $<TARGET_FILE:nlua0> ${PROJECT_BINARY_DIR})
+-set(LUA_GEN_DEPS ${GENERATOR_PRELOAD} $<TARGET_FILE:nlua0>)
++set(LUA_GEN ${LUA_GEN_PRG} ${GENERATOR_PRELOAD} ${PROJECT_SOURCE_DIR} ${LOAM_NLUA0_HOST} ${PROJECT_BINARY_DIR})
++set(LUA_GEN_DEPS ${GENERATOR_PRELOAD} ${LOAM_NLUA0_HOST})
+ 
+ # Like LUA_GEN but includes also vim.fn, vim.api, vim.uv, etc
+-set(NVIM_LUA $<TARGET_FILE:nvim_bin> -u NONE -l ${NVIM_LUA_PRELOAD} ${PROJECT_SOURCE_DIR})
++set(NVIM_LUA ${LOAM_NVIM_HOST} -u NONE -l ${NVIM_LUA_PRELOAD} ${PROJECT_SOURCE_DIR})
+ 
+ # NVIM_GENERATED_FOR_HEADERS: generated headers to be included in headers
+ # NVIM_GENERATED_FOR_SOURCES: generated headers to be included in sources
+@@ -578,7 +590,7 @@ foreach(sfile ${NVIM_SOURCES}
+   endif()
+   add_custom_command(
+     OUTPUT "${gf_c_h}" ${gf_h_h_out}
+-    COMMAND ${CMAKE_C_COMPILER} ${sfile} ${PREPROC_OUTPUT} ${gen_cflags}
++    COMMAND ${LOAM_HEADER_CC} ${sfile} ${PREPROC_OUTPUT} ${gen_cflags}
+     COMMAND ${LUA_GEN} "${HEADER_GENERATOR}" "${sfile}" "${gf_c_h}" "${gf_h_h}" "${gf_i}" "${gf_basename}"
+     DEPENDS ${depends})
+   list(APPEND NVIM_GENERATED_FOR_SOURCES "${gf_c_h}")
